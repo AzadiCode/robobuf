@@ -104,8 +104,6 @@ def missing_env():
     if is_production():
         if not SECRET_KEY:
             missing.append("SECRET_KEY")
-        if not os.getenv("MONGO_URI"):
-            missing.append("MONGO_URI")
         if not BASE_URL:
             missing.append("BASE_URL")
         if not STUDIO_BOT_TOKEN:
