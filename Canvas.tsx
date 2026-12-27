@@ -20,13 +20,15 @@ export function getRightPorts(spec: NodeSpec, showError: boolean, hasErrorEdge =
     rows.push({ key: "exec", label: spec.entry ? "شروع" : "ادامه", kind: "branch" });
   }
   if (showError || hasErrorEdge) rows.push({ key: "error", label: "خطا", kind: "branch", isError: true });
-  rows.push(...datas.map((d) => ({ key: d.key, label: d.label, kind: "data" as const, data_type: d.data_type })));
+  void datas; if (0) rows.push(...datas.map((d) => ({ key: d.key, label: d.label, kind: "data" as const, data_type: d.data_type })));
   return rows;
 }
 
 export function nodeHeight(spec: NodeSpec, rightRows: RightPort[], extra = 0): number {
   const rows = Math.max(1 + spec.inputs.length, rightRows.length);
-  return HEADER + (rows + 1) * ROW + (extra || 0);
+  const n = rightRows.length;
+  void rows;
+  return HEADER + (n > 1 ? (n + 0.5) * ROW : 0) + (extra || 0);
 }
 
 function snippet(v: any, max = 46): string {
@@ -513,17 +515,12 @@ export default function Canvas(props: Props) {
 
   // --- Port geometry ---
   const portPoint = (node: WFNode, spec: NodeSpec, handle: string, side: "out" | "in"): { x: number; y: number } => {
-    if (side === "in") {
-      if (handle === "exec") return { x: node.pos.x, y: node.pos.y + HEADER + TOP };
-      const idx = spec.inputs.findIndex((p) => p.key === handle);
-      if (idx < 0) return { x: node.pos.x, y: node.pos.y + HEADER + TOP };
-      return { x: node.pos.x, y: node.pos.y + HEADER + TOP + (1 + idx) * ROW };
-    }
+    if (side === "in") return { x: node.pos.x, y: node.pos.y + HEADER / 2 };
     const hasErrorEdge = workflow.edges.some((x) => x.source === node.id && x.sourceHandle === "error");
     const rows = getRightPorts(spec, mode === "pro" || hasErrorEdge, hasErrorEdge);
     let idx = rows.findIndex((r) => r.key === handle);
     if (idx < 0) idx = 0;
-    return { x: node.pos.x + NODE_W, y: node.pos.y + HEADER + TOP + idx * ROW };
+    return { x: node.pos.x + NODE_W, y: node.pos.y + (rows.length > 1 ? HEADER + TOP + idx * ROW : HEADER / 2) };
   };
 
   const edgePath = (sx: number, sy: number, tx: number, ty: number) => {
@@ -844,13 +841,13 @@ export default function Canvas(props: Props) {
                   data-node={node.id}
                   data-handle="exec"
                   data-kind="branch"
-                  style={{ left: -7, top: HEADER + TOP - 7 }}
+                  style={{ left: -6, top: HEADER / 2 - 6 }}
                   title="ورودی اجرا — برای اتصال، کلیک کنید"
                   onPointerDown={(e) => onInputPortPointerDown(e, node.id, "exec", "branch")}
                 />
               )}
 
-              {spec.inputs.map((p, i) => {
+              {spec.inputs.slice(0, 0).map((p, i) => {
                 const top = HEADER + TOP + (1 + i) * ROW;
                 return (
                   <div key={p.key}>
@@ -873,7 +870,7 @@ export default function Canvas(props: Props) {
               })}
 
               {rightRows.map((p, i) => {
-                const top = HEADER + TOP + i * ROW;
+                const top = rightRows.length > 1 ? HEADER + TOP + i * ROW : HEADER / 2;
                 const portCls = p.kind === "data" ? "data" : p.isError ? "error" : "branch";
                 const isSource = connecting && connecting.source === node.id && connecting.handle === p.key;
                 const isTempTarget = connecting && connecting.kind === p.kind && (p.kind === "data" || p.key === "exec");
@@ -897,9 +894,11 @@ export default function Canvas(props: Props) {
                       </>
                     ) : (
                       <>
-                        <span className={"port-label right" + (p.isError ? " err" : "")} style={{ top: top - 9 }}>
-                          {p.label}
-                        </span>
+                        {rightRows.length > 1 && (
+                          <span className={"port-label right" + (p.isError ? " err" : "")} style={{ top: top - 9 }}>
+                            {p.label}
+                          </span>
+                        )}
                         <div
                           className={`port out ${portCls}${isTempTarget ? " target-hint" : ""}${isSource ? " connect-source" : ""}`}
                           data-output-port
