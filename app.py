@@ -486,5 +486,5 @@ def _ui(name):
     return serve
 
 
-for _path, _file in (("/", "ui.html"), ("/ui.js", "ui.js"), ("/ui.css", "ui.css")):
+for _path, _file in (("/", "ui.html"), ("/ui.js", "ui.js"), ("/ui.css", "ui.css"), ("/v7", "v7.html")):
     app.get(_path, include_in_schema=False)(_ui(_file))
