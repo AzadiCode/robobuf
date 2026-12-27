@@ -54,7 +54,7 @@ STUDIO_BOT_TOKEN = (os.getenv("STUDIO_BOT_TOKEN") or os.getenv("BOT_TOKEN", ""))
 ADMIN_IDS = [int(x) for x in os.getenv("ADMIN_IDS", "").replace(" ", "").split(",") if x.strip().lstrip("-").isdigit()]
 DEV_AUTH = _bool("DEV_AUTH", ENV != "production" and not STUDIO_BOT_TOKEN)
 ALLOW_PRIVATE_HTTP = _bool("ALLOW_PRIVATE_HTTP", False)
-INLINE_WORKER = _bool("INLINE_WORKER", ENV != "production")
+INLINE_WORKER = _bool("INLINE_WORKER", True)
 
 # --- هوش مصنوعی (سازگار با OpenAI) ---
 AI_BASE_URL = os.getenv("AI_BASE_URL", "").rstrip("/")
@@ -106,8 +106,6 @@ def missing_env():
             missing.append("SECRET_KEY")
         if not os.getenv("MONGO_URI"):
             missing.append("MONGO_URI")
-        if not REDIS_URL:
-            missing.append("REDIS_URL")
         if not BASE_URL:
             missing.append("BASE_URL")
         if not STUDIO_BOT_TOKEN:
