@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Category, EditorMode, NodeSpec, Validation, WFEdge, WFNode, Workflow } from "./types";
 import { Icon } from "./icons";
 
-export const NODE_W = 236;
-export const HEADER = 46;
+export const NODE_W = 184;
+export const HEADER = 126;
 export const TOP = 22;
 export const ROW = 24;
 export const SUMMARY_H = 34;

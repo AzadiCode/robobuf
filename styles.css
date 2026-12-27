@@ -978,3 +978,11 @@ textarea.inp { resize: vertical; line-height: 1.75; }
 .inspector-body,.side-body{font-size:12px}
 .side-tabs{gap:4px;padding:5px}
 .side-tab{border-radius:10px}
+
+/* v7 card face */
+.node-head{height:126px;box-sizing:border-box;flex-direction:column;justify-content:center;gap:7px;padding:10px;text-align:center}
+.node-head .node-icon{width:46px;height:46px;border-radius:16px}
+.node-head .node-icon svg{width:22px;height:22px;stroke-width:1.5}
+.node-head .node-titles{width:100%;flex:none;text-align:center}
+.node-head .node-type{justify-content:center}
+.node-head .node-badge{position:absolute;top:10px;left:10px}

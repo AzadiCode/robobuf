@@ -3,7 +3,7 @@ services:
     name: telegram-bot-studio
     runtime: python
     plan: free
-    buildCommand: pip install -r requirements.txt
+    buildCommand: npm ci --include=dev && npm run build && pip install -r requirements.txt
     startCommand: gunicorn app:app --workers 1 --threads 8 --timeout 120
     healthCheckPath: /api/healthz
     envVars:
