@@ -1,0 +1,7 @@
+Flask>=3.0,<4
+gunicorn>=22,<24
+redis>=5.0,<7.0
+httpx>=0.27,<1.0
+cryptography>=42,<47
+pydantic>=2.6,<3.0
+pymongo>=4.6,<5
