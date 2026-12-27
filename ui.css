@@ -32,3 +32,20 @@
 .inspector-body,.side-body{font-size:12px}
 .side-tabs{gap:4px;padding:5px}
 .side-tab{border-radius:10px}
+/* v7 card face */
+.node-head{height:126px;box-sizing:border-box;flex-direction:column;justify-content:center;gap:7px;padding:10px;text-align:center}
+.node-head .node-icon{width:46px;height:46px;border-radius:16px}
+.node-head .node-icon svg{width:22px;height:22px;stroke-width:1.5}
+.node-head .node-titles{width:100%;flex:none;text-align:center}
+.node-head .node-type{justify-content:center}
+.node-head .node-badge{position:absolute;top:10px;left:10px}
+
+/* v7 ports, live path, small test panel */
+.node .port{width:12px;height:12px;border-width:2px}
+.edge-group path:not(.edge-hit){stroke-width:1.5}
+.node.ran{border-color:#5eead4;animation:v7beat .9s ease-out}
+@keyframes v7beat{40%{box-shadow:0 0 0 9px #5eead433}}
+.sim-panel{grid-template-columns:1fr;grid-template-rows:auto 250px;gap:6px;width:min(280px,100%);font-size:12px;overflow-y:auto}
+.sim-controls{overflow:visible;padding:0}
+.sim-phone{border-radius:16px}
+.sim-chat{padding:8px;gap:5px}
