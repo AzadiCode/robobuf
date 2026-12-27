@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, initTelegram } from "./api";
-import Canvas from "./Canvas";
+import Canvas, { NODE_W } from "./Canvas";
 import Copilot from "./Copilot";
 import DataStudio from "./DataStudio";
 import Inspector from "./Inspector";
@@ -95,6 +95,50 @@ export default function App() {
       /* ignore */
     }
   }, [mode]);
+
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    try {
+      return (window.localStorage.getItem("tbs_theme") as "dark" | "light") || "dark";
+    } catch {
+      return "dark";
+    }
+  });
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem("tbs_theme", theme);
+    } catch {
+      /* ignore */
+    }
+    try {
+      const w = window.Telegram?.WebApp;
+      const bg = theme === "dark" ? "#0e1420" : "#ffffff";
+      if (w?.setHeaderColor) w.setHeaderColor(bg);
+      if (w?.setBackgroundColor) w.setBackgroundColor(bg);
+    } catch {
+      /* ignore */
+    }
+  }, [theme]);
+
+  const [recentTypes, setRecentTypes] = useState<string[]>(() => {
+    try {
+      const raw = JSON.parse(window.localStorage.getItem("tbs_recent") || "[]");
+      return Array.isArray(raw) ? raw.filter((x: any) => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  });
+  const rememberRecent = useCallback((type: string) => {
+    setRecentTypes((cur) => {
+      const next = [type, ...cur.filter((t) => t !== type)].slice(0, 6);
+      try {
+        window.localStorage.setItem("tbs_recent", JSON.stringify(next));
+      } catch {
+        /* ignore */
+      }
+      return next;
+    });
+  }, []);
 
   const [libraryOpen, setLibraryOpen] = useState(!isMobile);
   const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
@@ -416,6 +460,7 @@ export default function App() {
       const id = uid("n");
       const node: WFNode = { id, type, title: spec.title, pos: { x: Math.round(p.x), y: Math.round(p.y) }, config: cfg };
       const next: Workflow = { ...wf, nodes: [...wf.nodes, node] };
+      rememberRecent(type);
       commitWorkflow(next);
       setSelected(new Set([id]));
       setSelectedEdge(null);
@@ -428,7 +473,7 @@ export default function App() {
       }
       return id;
     },
-    [specs, commitWorkflow, isMobile]
+    [specs, commitWorkflow, isMobile, rememberRecent]
   );
 
   const onDropAdd = useCallback(
@@ -565,6 +610,154 @@ export default function App() {
     setSelectedEdge(null);
     notify(copies.length === 1 ? "بلوک کپی شد." : `${copies.length} بلوک کپی شد.`);
   }, [commitWorkflow, notify]);
+
+  const addNodeWithConnection = useCallback(
+    (type: string, afterId: string, handle: string) => {
+      const wf = workflowRef.current;
+      if (!wf) return;
+      const spec = specs.get(type);
+      const after = wf.nodes.find((n) => n.id === afterId);
+      if (!spec || !after) return;
+      if (spec.entry) {
+        notify("بلوک شروع‌کننده را نمی‌توان به بلوک دیگری متصل کرد.", "err");
+        return;
+      }
+      const cfg: Record<string, any> = {};
+      spec.fields.forEach((f) => {
+        cfg[f.key] = f.default === undefined ? null : clone(f.default);
+      });
+      if (type === "webhook_trigger") cfg.secret = uid("whsec");
+      // Find a free spot to the right of the source block.
+      let y = Math.round(after.pos.y);
+      for (let i = 0; i < 12; i++) {
+        const clash = wf.nodes.some((n) => Math.abs(n.pos.x - (after.pos.x + NODE_W + 96)) < 60 && Math.abs(n.pos.y - y) < 70);
+        if (!clash) break;
+        y += 96;
+      }
+      const id = uid("n");
+      const node: WFNode = { id, type, title: spec.title, pos: { x: Math.round(after.pos.x + NODE_W + 96), y }, config: cfg };
+      const afterSpec = specs.get(after.type);
+      const dupExec = wf.edges.some((e) => e.kind !== "data" && e.source === afterId && (e.sourceHandle || "exec") === handle);
+      let edges = wf.edges;
+      if (!dupExec) {
+        const hasBranchPort = afterSpec ? afterSpec.outputs.some((p) => p.kind === "branch" && p.key === handle) : false;
+        const kind: WFEdge["kind"] = hasBranchPort && handle !== "exec" ? "conditional" : "exec";
+        edges = [...edges, { id: uid("e"), source: afterId, sourceHandle: handle, target: id, targetHandle: "exec", kind }];
+      }
+      rememberRecent(type);
+      commitWorkflow({ ...wf, nodes: [...wf.nodes, node], edges });
+      setSelected(new Set([id]));
+      setSelectedEdge(null);
+      setSideTab("inspector");
+      if (isMobile) {
+        setLibraryOpen(false);
+        setSidebarOpen(true);
+        setBottomOpen(false);
+      }
+      if (dupExec) notify("این خروجی اتصال داشت؛ بلوک بدون اتصال اضافه شد.");
+    },
+    [specs, commitWorkflow, notify, rememberRecent, isMobile]
+  );
+
+  const duplicateNodeById = useCallback(
+    (id: string) => {
+      const wf = workflowRef.current;
+      if (!wf) return;
+      const src = wf.nodes.find((n) => n.id === id);
+      if (!src) return;
+      const nid = uid("n");
+      const copy: WFNode = { ...clone(src), id: nid, pos: { x: src.pos.x + 40, y: src.pos.y + 40 } };
+      commitWorkflow({ ...wf, nodes: [...wf.nodes, copy] });
+      setSelected(new Set([nid]));
+      setSelectedEdge(null);
+      setSideTab("inspector");
+      notify("بلوک کپی شد.");
+    },
+    [commitWorkflow, notify]
+  );
+
+  const deleteNodeById = useCallback(
+    (id: string) => {
+      const wf = workflowRef.current;
+      if (!wf) return;
+      const nodes = wf.nodes.filter((n) => n.id !== id);
+      const edges = wf.edges.filter((e) => e.source !== id && e.target !== id);
+      commitWorkflow({ ...wf, nodes, edges });
+      setSelected((cur) => {
+        const next = new Set(cur);
+        next.delete(id);
+        return next;
+      });
+      setSelectedEdge((cur) => (cur && !edges.some((e) => e.id === cur) ? null : cur));
+    },
+    [commitWorkflow]
+  );
+
+  const autoSaveAnswer = useCallback(
+    (nodeId: string, varName: string) => {
+      const wf = workflowRef.current;
+      if (!wf) return;
+      const src = wf.nodes.find((n) => n.id === nodeId);
+      if (!src) return;
+      const portMap: Record<string, string> = {
+        input_text: "text",
+        wait_input: "text",
+        input_number: "value",
+        input_file: "file_id",
+        form: "data",
+        confirmation: "confirmed",
+        selection: "value",
+      };
+      const port = portMap[src.type];
+      const setSpec = specs.get("set_variable");
+      if (!port || !setSpec) return;
+      const var_defs = wf.var_defs || [];
+      const exists = var_defs.some((v) => v.name === varName);
+      const sid = uid("n");
+      const cfg: Record<string, any> = {};
+      setSpec.fields.forEach((f) => {
+        cfg[f.key] = f.default === undefined ? null : clone(f.default);
+      });
+      cfg.name = varName;
+      cfg.scope = "user";
+      cfg.value = `{{out.${nodeId}.${port}}}`;
+      const setNode: WFNode = {
+        id: sid,
+        type: "set_variable",
+        title: `ذخیره در ${varName}`,
+        pos: { x: Math.round(src.pos.x + NODE_W + 96), y: Math.round(src.pos.y) },
+        config: cfg,
+      };
+      const existing = wf.edges.find((e) => e.kind !== "data" && e.source === nodeId && (e.sourceHandle || "exec") === "exec");
+      let edges = wf.edges;
+      if (existing) {
+        // Insert the save block into the existing chain so nothing is lost.
+        edges = edges.map((e) => (e.id === existing.id ? { ...e, source: sid, sourceHandle: "exec" } : e));
+      }
+      edges = [...edges, { id: uid("e"), source: nodeId, sourceHandle: "exec", target: sid, targetHandle: "exec", kind: "exec" }];
+      const nextVar = exists
+        ? var_defs
+        : [...var_defs, { name: varName, type: port === "confirmed" ? "boolean" : port === "data" ? "object" : "text", scope: "user", default: "" }];
+      commitWorkflow({ ...wf, nodes: [...wf.nodes, setNode], edges, var_defs: nextVar });
+      notify(`پاسخ به‌صورت خودکار در متغیر «${varName}» ذخیره می‌شود.`);
+    },
+    [specs, commitWorkflow, notify]
+  );
+
+  const quickStart = useCallback(() => {
+    const wf = workflowRef.current;
+    if (!wf) return;
+    const existing = wf.nodes.find((n) => n.type === "start");
+    if (existing) {
+      setSelected(new Set([existing.id]));
+      setSelectedEdge(null);
+      setSideTab("inspector");
+      setSidebarOpen(true);
+      notify("بلوک شروع از قبل روی بوم است.");
+      return;
+    }
+    addNode("start");
+  }, [addNode, notify]);
 
   const changeVarDefs = useCallback(
     (defs: any[]) => {
@@ -743,11 +936,16 @@ export default function App() {
     setModal("live");
   }, [saveNow]);
 
-  const openProjects = useCallback(async () => {
-    await saveNow(workflowRef.current, true);
-    await reloadProjects();
-    setModal("projects");
-  }, [saveNow, reloadProjects]);
+  const [projectsTab, setProjectsTab] = useState<"projects" | "new">("projects");
+  const openProjects = useCallback(
+    async (tab: "projects" | "new" = "projects") => {
+      await saveNow(workflowRef.current, true);
+      await reloadProjects();
+      setProjectsTab(tab);
+      setModal("projects");
+    },
+    [saveNow, reloadProjects]
+  );
 
   const rollbackFromPanel = useCallback(
     async (no: number) => {
@@ -836,7 +1034,7 @@ export default function App() {
           <div className="boot-logo">
             <Icon name="bot" size={30} />
           </div>
-          <h1>Telegram Bot Studio</h1>
+          <h1>RoboBuf Bot Studio</h1>
           <p>در حال بارگذاری استودیو...</p>
           <div className="boot-bar">
             <span />
@@ -960,12 +1158,14 @@ export default function App() {
         mobile={isMobile}
         moreOpen={moreOpen}
         onOpenMore={openMore}
+        theme={theme}
+        onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
       />
 
       {anySheet && <div className="sheet-backdrop" onClick={closeSheets} />}
 
       <div className="workspace">
-        <Library catalog={catalog} mode={mode} open={libraryOpen} mobile={isMobile} onClose={() => setLibraryOpen(false)} onAdd={(t) => addNode(t)} />
+        <Library catalog={catalog} mode={mode} open={libraryOpen} mobile={isMobile} recent={recentTypes} onClose={() => setLibraryOpen(false)} onAdd={(t) => addNode(t)} />
 
         <div className="canvas-col">
           <div className="canvas-wrap">
@@ -982,6 +1182,11 @@ export default function App() {
               fitKey={fitKey}
               mobile={isMobile}
               onNodeTap={isMobile ? openNodeFromCanvas : undefined}
+              onQuickAdd={addNodeWithConnection}
+              onNodeAction={(action, id) => (action === "duplicate" ? duplicateNodeById(id) : deleteNodeById(id))}
+              onQuickStart={quickStart}
+              onOpenTemplates={() => openProjects("new")}
+              onOpenDiagnostics={() => openBottom("diagnostics")}
               onSelectNodes={(ids, additive) => {
                 setSelected((cur) => {
                   if (additive) {
@@ -1052,7 +1257,7 @@ export default function App() {
           <aside className="sidebar">
             <div className="side-tabs">
               <button className={"side-tab" + (sideTab === "inspector" ? " active" : "")} onClick={() => setSideTab("inspector")}>
-                <Icon name="sliders" size={15} /> بازرسی
+                <Icon name="sliders" size={15} /> تنظیمات
               </button>
               <button className={"side-tab" + (sideTab === "copilot" ? " active" : "")} onClick={() => setSideTab("copilot")}>
                 <Icon name="sparkles" size={15} /> Copilot
@@ -1090,6 +1295,7 @@ export default function App() {
                     onOpenSubflows={() => setModal("subflows")}
                     onClose={() => setSidebarOpen(false)}
                     showClose={isMobile}
+                    onAutoSaveAnswer={autoSaveAnswer}
                   />
                 </div>
               ) : (
@@ -1099,6 +1305,10 @@ export default function App() {
                   onApplyWorkflow={applyCopilotWorkflow}
                   onClose={() => setSidebarOpen(false)}
                   showClose={isMobile}
+                  selectedNode={singleNode}
+                  selectedSpec={singleSpec}
+                  workflow={workflow}
+                  validation={validation}
                 />
               )}
             </div>
@@ -1110,6 +1320,8 @@ export default function App() {
         <MoreSheet
           onClose={() => setMoreOpen(false)}
           mode={mode}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           onModeChange={setMode}
           canUndo={canUndo}
           canRedo={canRedo}
@@ -1124,7 +1336,7 @@ export default function App() {
           }}
           onProjects={() => {
             setMoreOpen(false);
-            openProjects();
+            openProjects("projects");
           }}
           onPublish={() => {
             setMoreOpen(false);
@@ -1174,6 +1386,7 @@ export default function App() {
 
       {modal === "projects" && (
         <ProjectsModal
+          initialTab={projectsTab}
           projects={projects}
           templates={templates}
           currentId={project.id}

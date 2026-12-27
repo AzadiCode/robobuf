@@ -624,6 +624,8 @@ export function MoreSheet({
   onClose,
   mode,
   onModeChange,
+  theme,
+  onToggleTheme,
   canUndo,
   canRedo,
   onUndo,
@@ -638,6 +640,8 @@ export function MoreSheet({
   onClose: () => void;
   mode: "simple" | "pro";
   onModeChange: (m: "simple" | "pro") => void;
+  theme: "dark" | "light";
+  onToggleTheme: () => void;
   canUndo: boolean;
   canRedo: boolean;
   onUndo: () => void;
@@ -694,6 +698,17 @@ export function MoreSheet({
               </button>
               <button className={mode === "pro" ? "active" : ""} onClick={() => onModeChange("pro")}>
                 حرفه‌ای
+              </button>
+            </div>
+          </div>
+          <div className="more-row">
+            <span>تم نمایش</span>
+            <div className="segmented" role="tablist" aria-label="تم نمایش">
+              <button className={theme === "dark" ? "active" : ""} onClick={() => theme !== "dark" && onToggleTheme()}>
+                <Icon name="moon" size={13} /> تیره
+              </button>
+              <button className={theme === "light" ? "active" : ""} onClick={() => theme !== "light" && onToggleTheme()}>
+                <Icon name="sun" size={13} /> روشن
               </button>
             </div>
           </div>

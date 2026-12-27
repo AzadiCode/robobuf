@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ButtonRow, Category, EditorMode, FieldSpec, Issue, NodePolicy, NodeSpec, VarDef, Workflow, WFNode } from "./types";
 import { Icon } from "./icons";
 
@@ -21,21 +21,64 @@ type Props = {
   onOpenSubflows: () => void;
   onClose: () => void;
   showClose?: boolean;
+  onAutoSaveAnswer?: (nodeId: string, varName: string) => void;
 };
 
 const COND_OPS = [
-  { value: "eq", label: "برابر (=)" },
-  { value: "neq", label: "نابرابر (≠)" },
-  { value: "gt", label: "بزرگ‌تر (>)" },
-  { value: "gte", label: "بزرگ‌تر یا مساوی (≥)" },
-  { value: "lt", label: "کوچک‌تر (<)" },
-  { value: "lte", label: "کوچک‌تر یا مساوی (≤)" },
-  { value: "contains", label: "شامل" },
-  { value: "not_contains", label: "شامل نباشد" },
-  { value: "starts", label: "شروع‌شونده با" },
-  { value: "ends", label: "پایان‌یافته با" },
+  { value: "eq", label: "برابر باشد با" },
+  { value: "neq", label: "برابر نباشد با" },
+  { value: "gt", label: "بزرگ‌تر باشد از" },
+  { value: "gte", label: "بزرگ‌تر یا مساوی باشد با" },
+  { value: "lt", label: "کوچک‌تر باشد از" },
+  { value: "lte", label: "کوچک‌تر یا مساوی باشد با" },
+  { value: "contains", label: "شامل این متن باشد" },
+  { value: "not_contains", label: "شامل این متن نباشد" },
+  { value: "starts", label: "شروع شود با" },
+  { value: "ends", label: "پایان یابد با" },
   { value: "empty", label: "خالی باشد" },
   { value: "not_empty", label: "خالی نباشد" },
+];
+
+/** Node types whose answer can be saved to a user variable with one click. */
+const ANSWER_SOURCES: Record<string, { port: string; label: string }> = {
+  input_text: { port: "text", label: "متن پاسخ" },
+  wait_input: { port: "text", label: "متن پاسخ" },
+  input_number: { port: "value", label: "عدد پاسخ" },
+  input_file: { port: "file_id", label: "فایل ارسالی" },
+  form: { port: "data", label: "اطلاعات فرم" },
+  confirmation: { port: "confirmed", label: "تایید کاربر" },
+  selection: { port: "value", label: "گزینه انتخابی" },
+};
+
+const FORM_PRESETS: { id: string; label: string; fields: any[] }[] = [
+  {
+    id: "register",
+    label: "فرم ثبت‌نام",
+    fields: [
+      { key: "name", label: "نام و نام خانوادگی", type: "text", required: true },
+      { key: "phone", label: "شماره تلفن", type: "phone", required: true },
+      { key: "city", label: "شهر", type: "text", required: false },
+      { key: "email", label: "ایمیل", type: "email", required: false },
+    ],
+  },
+  {
+    id: "order",
+    label: "فرم ثبت سفارش",
+    fields: [
+      { key: "product", label: "نام محصول", type: "text", required: true },
+      { key: "count", label: "تعداد", type: "number", required: true },
+      { key: "address", label: "نشانی تحویل", type: "text", required: true },
+      { key: "phone", label: "شماره تماس", type: "phone", required: true },
+    ],
+  },
+  {
+    id: "feedback",
+    label: "فرم نظرسنجی",
+    fields: [
+      { key: "score", label: "امتیاز از ۱ تا ۵", type: "number", required: true },
+      { key: "comment", label: "نظر شما", type: "text", required: false },
+    ],
+  },
 ];
 
 export function fieldVisible(field: FieldSpec, config: Record<string, any>): boolean {
@@ -47,15 +90,7 @@ export function fieldVisible(field: FieldSpec, config: Record<string, any>): boo
   });
 }
 
-function VarPicker({
-  groups,
-  onPick,
-  onClose,
-}: {
-  groups: VarGroup[];
-  onPick: (path: string) => void;
-  onClose: () => void;
-}) {
+function VarPicker({ groups, onPick, onClose }: { groups: VarGroup[]; onPick: (path: string) => void; onClose: () => void }) {
   const [q, setQ] = useState("");
   const filtered = groups
     .map((g) => ({ ...g, items: g.items.filter((it) => !q || it.label.toLowerCase().includes(q.toLowerCase()) || it.path.toLowerCase().includes(q.toLowerCase())) }))
@@ -139,13 +174,7 @@ function TemplateField({
           onChange={(e) => onChange(e.target.value)}
         />
       ) : (
-        <input
-          ref={ref as any}
-          className="inp"
-          value={value}
-          placeholder={placeholder}
-          onChange={(e) => onChange(e.target.value)}
-        />
+        <input ref={ref as any} className="inp" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
       )}
       <button type="button" className="fx-btn" title="درج متغیر" onClick={() => setOpen((o) => !o)}>
         ƒx
@@ -185,6 +214,7 @@ function KeyValueEditor({
   const set = (next: { key: string; value: any }[]) => onChange(next);
   return (
     <div className="rows-editor">
+      {rows.length === 0 && <div className="hint">موردی اضافه نشده است.</div>}
       {rows.map((r, i) => (
         <RowShell key={i} onRemove={() => set(rows.filter((_, j) => j !== i))}>
           <input
@@ -202,12 +232,7 @@ function KeyValueEditor({
               onChange={(v) => set(rows.map((x, j) => (j === i ? { ...x, value: v } : x)))}
             />
           ) : (
-            <input
-              className="inp"
-              placeholder={valPlaceholder}
-              value={String(r.value ?? "")}
-              onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
-            />
+            <input className="inp" placeholder={valPlaceholder} value={String(r.value ?? "")} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
           )}
         </RowShell>
       ))}
@@ -218,66 +243,110 @@ function KeyValueEditor({
   );
 }
 
-function ConditionsEditor({ value, onChange, groups }: { value: any; onChange: (v: any) => void; groups: VarGroup[] }) {
+/** Human-readable condition builder. Produces the same {left, op, right, value_type} shape the engine expects. */
+function ConditionsEditor({ value, onChange, groups, pro }: { value: any; onChange: (v: any) => void; groups: VarGroup[]; pro: boolean }) {
   const rows: any[] = Array.isArray(value) ? value : [];
   const set = (next: any[]) => onChange(next);
+  const known = useMemo(() => {
+    const m = new Map<string, string>();
+    groups.forEach((g) => g.items.forEach((it) => m.set(`{{${it.path}}}`, it.label)));
+    return m;
+  }, [groups]);
+  const knownPaths = useMemo(() => Array.from(known.keys()), [known]);
+  const [customRows, setCustomRows] = useState<Record<number, boolean>>({});
+
+  const update = (i: number, patch: Record<string, any>) => set(rows.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
   return (
-    <div className="rows-editor">
-      {rows.length === 0 && <div className="hint">هنوز شرطی اضافه نشده است.</div>}
-      {rows.map((r, i) => (
-        <div key={i} className="cond-row">
-          <TemplateField
-            small
-            value={String(r.left ?? "")}
-            groups={groups}
-            placeholder="مقدار اول (مثلاً {{input}})"
-            onChange={(v) => set(rows.map((x, j) => (j === i ? { ...x, left: v } : x)))}
-          />
-          <select
-            className="inp"
-            value={r.op || "eq"}
-            onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, op: e.target.value } : x)))}
-          >
-            {COND_OPS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          {!["empty", "not_empty"].includes(r.op || "eq") && (
-            <TemplateField
-              small
-              value={String(r.right ?? "")}
-              groups={groups}
-              placeholder="مقدار دوم"
-              onChange={(v) => set(rows.map((x, j) => (j === i ? { ...x, right: v } : x)))}
-            />
-          )}
-          <div className="cond-foot">
-            <select
-              className="inp"
-              value={r.value_type || "auto"}
-              onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, value_type: e.target.value } : x)))}
-              title="نوع مقایسه"
-            >
-              <option value="auto">خودکار</option>
-              <option value="text">متن</option>
-              <option value="number">عدد</option>
-              <option value="boolean">درست/نادرست</option>
-            </select>
-            <button type="button" className="icon-btn tiny danger" onClick={() => set(rows.filter((_, j) => j !== i))} title="حذف شرط">
-              <Icon name="trash" size={13} />
-            </button>
-          </div>
+    <div className="cond-visual">
+      {rows.length === 0 && (
+        <div className="hint">
+          هنوز شرطی اضافه نشده است. مثلاً: «آخرین پاسخ کاربر» <b>برابر باشد با</b> «بله». سپس خروجی «درست» یا «نادرست» را به بلوک بعدی وصل کنید.
         </div>
-      ))}
-      <button
-        type="button"
-        className="btn ghost small"
-        onClick={() => set([...rows, { left: "", op: "eq", right: "", value_type: "auto" }])}
-      >
-        <Icon name="plus" size={13} /> افزودن شرط
-      </button>
+      )}
+      {rows.map((r, i) => {
+        const left = String(r.left ?? "");
+        const isKnown = known.has(left) || (left === "" && false);
+        const isCustom = customRows[i] || (!isKnown && left !== "");
+        const op = r.op || "eq";
+        const noRight = op === "empty" || op === "not_empty";
+        return (
+          <div key={i} className="cond-row">
+            <div className="cond-foot" style={{ marginTop: 0 }}>
+              <span className="cond-prefix">
+                <span className="num">{i + 1}</span>
+                اگر
+              </span>
+              <button type="button" className="icon-btn tiny danger push-end" onClick={() => set(rows.filter((_, j) => j !== i))} title="حذف شرط">
+                <Icon name="trash" size={13} />
+              </button>
+            </div>
+            <div className="cond-foot">
+              <select
+                className="inp"
+                value={isCustom ? "__custom__" : left}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  if (v === "__custom__") {
+                    setCustomRows((c) => ({ ...c, [i]: true }));
+                    update(i, { left: "" });
+                  } else {
+                    setCustomRows((c) => ({ ...c, [i]: false }));
+                    update(i, { left: v });
+                  }
+                }}
+                title="مقدار اول شرط"
+              >
+                <option value="">— انتخاب مقدار —</option>
+                {groups.map((g) => (
+                  <optgroup key={g.title} label={g.title}>
+                    {g.items.map((it) => (
+                      <option key={it.path} value={`{{${it.path}}}`}>
+                        {it.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+                <option value="__custom__">مقدار دلخواه / عبارت…</option>
+              </select>
+            </div>
+            {isCustom && (
+              <TemplateField small value={left} groups={groups} placeholder="مثلاً {{input}} یا یک متن" onChange={(v) => update(i, { left: v })} />
+            )}
+            <div className="cond-foot">
+              <select className="inp" value={op} onChange={(e) => update(i, { op: e.target.value })} title="عملگر مقایسه">
+                {COND_OPS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {!noRight && (
+              <TemplateField small value={String(r.right ?? "")} groups={groups} placeholder="مقدار دوم (مثلاً بله یا {{user_vars.balance}})" onChange={(v) => update(i, { right: v })} />
+            )}
+            {pro && (
+              <div className="cond-foot">
+                <span className="cond-mode-label">نوع مقایسه:</span>
+                <select className="inp tiny" value={r.value_type || "auto"} onChange={(e) => update(i, { value_type: e.target.value })} title="نوع مقایسه">
+                  <option value="auto">خودکار</option>
+                  <option value="text">متن</option>
+                  <option value="number">عدد</option>
+                  <option value="boolean">درست/نادرست</option>
+                </select>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <div className="cond-mode-row">
+        <button type="button" className="btn ghost small" onClick={() => set([...rows, { left: "", op: "eq", right: "", value_type: "auto" }])}>
+          <Icon name="plus" size={13} /> افزودن شرط
+        </button>
+        {pro && knownPaths.length > 0 && rows.length > 0 && (
+          <span className="cond-mode-label">مقادیر را از فهرست انتخاب کنید یا ƒx بزنید.</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -291,7 +360,7 @@ function ButtonsEditor({ value, onChange }: { value: any; onChange: (v: any) => 
     set(rows.map((row, r) => (r === ri ? [...row, { text: "دکمه جدید", action: "callback" as const, value: `btn_${row.length + 1}` }] : row)));
   return (
     <div className="rows-editor">
-      {rows.length === 0 && <div className="hint">هنوز دکمه‌ای اضافه نشده است.</div>}
+      {rows.length === 0 && <div className="hint">هنوز دکمه‌ای اضافه نشده است. هر ردیف یک خط دکمه در تلگرام است.</div>}
       {rows.map((row, ri) => (
         <div key={ri} className="btn-row-card">
           <div className="btn-row-head">
@@ -302,23 +371,14 @@ function ButtonsEditor({ value, onChange }: { value: any; onChange: (v: any) => 
           </div>
           {row.map((btn, bi) => (
             <div key={bi} className="btn-item">
-              <input
-                className="inp"
-                placeholder="متن دکمه"
-                value={btn.text || ""}
-                onChange={(e) => upd(ri, bi, { text: e.target.value })}
-              />
-              <select
-                className="inp narrow"
-                value={btn.action || "callback"}
-                onChange={(e) => upd(ri, bi, { action: e.target.value as any })}
-              >
+              <input className="inp" placeholder="متن دکمه" value={btn.text || ""} onChange={(e) => upd(ri, bi, { text: e.target.value })} />
+              <select className="inp narrow" value={btn.action || "callback"} onChange={(e) => upd(ri, bi, { action: e.target.value as any })}>
                 <option value="callback">کال‌بک</option>
                 <option value="url">لینک</option>
               </select>
               <input
                 className="inp"
-                placeholder={btn.action === "url" ? "https://..." : "داده کال‌بک"}
+                placeholder={btn.action === "url" ? "https://..." : "داده کال‌بک (مثلاً about)"}
                 value={btn.value || ""}
                 onChange={(e) => upd(ri, bi, { value: e.target.value })}
               />
@@ -332,11 +392,7 @@ function ButtonsEditor({ value, onChange }: { value: any; onChange: (v: any) => 
           </button>
         </div>
       ))}
-      <button
-        type="button"
-        className="btn ghost small"
-        onClick={() => set([...rows, [{ text: "دکمه", action: "callback", value: `btn_${rows.length + 1}` }]])}
-      >
+      <button type="button" className="btn ghost small" onClick={() => set([...rows, [{ text: "دکمه", action: "callback", value: `btn_${rows.length + 1}` }]])}>
         <Icon name="plus" size={13} /> افزودن ردیف دکمه
       </button>
     </div>
@@ -348,20 +404,11 @@ function OptionsEditor({ value, onChange }: { value: any; onChange: (v: any) => 
   const set = (next: any[]) => onChange(next);
   return (
     <div className="rows-editor">
+      {rows.length === 0 && <div className="hint">هنوز گزینه‌ای اضافه نشده است.</div>}
       {rows.map((r, i) => (
         <RowShell key={i} onRemove={() => set(rows.filter((_, j) => j !== i))}>
-          <input
-            className="inp"
-            placeholder="برچسب (متن نمایشی)"
-            value={r.label || ""}
-            onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
-          />
-          <input
-            className="inp narrow"
-            placeholder="مقدار"
-            value={r.value || ""}
-            onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
-          />
+          <input className="inp" placeholder="برچسب (متن نمایشی)" value={r.label || ""} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
+          <input className="inp narrow" placeholder="مقدار" value={r.value || ""} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))} />
         </RowShell>
       ))}
       <button type="button" className="btn ghost small" onClick={() => set([...rows, { label: "گزینه جدید", value: `opt_${rows.length + 1}` }])}>
@@ -376,29 +423,39 @@ function FormFieldsEditor({ value, onChange }: { value: any; onChange: (v: any) 
   const set = (next: any[]) => onChange(next);
   return (
     <div className="rows-editor">
-      {rows.length === 0 && <div className="hint">هنوز فیلدی اضافه نشده است.</div>}
+      <div className="preset-row">
+        {FORM_PRESETS.map((p) => (
+          <button
+            key={p.id}
+            type="button"
+            className="preset-chip"
+            title="جایگزینی فیلدهای فعلی با این الگو"
+            onClick={() => set(p.fields.map((f) => ({ ...f })))}
+          >
+            <Icon name="sparkles" size={11} /> {p.label}
+          </button>
+        ))}
+      </div>
+      {rows.length === 0 && <div className="hint">هنوز فیلدی اضافه نشده است. یک الگوی آماده انتخاب کنید یا فیلد دستی بسازید.</div>}
       {rows.map((r, i) => (
         <div key={i} className="form-field-row">
           <div className="form-field-line">
             <input
-              className="inp narrow"
-              placeholder="کلید انگلیسی"
-              value={r.key || ""}
-              onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))}
-            />
-            <input
               className="inp"
-              placeholder="عنوان سؤال"
+              placeholder="عنوان سؤال (مثلاً نام و نام خانوادگی)"
               value={r.label || ""}
               onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
             />
           </div>
           <div className="form-field-line">
-            <select
+            <input
               className="inp narrow"
-              value={r.type || "text"}
-              onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}
-            >
+              dir="ltr"
+              placeholder="کلید انگلیسی"
+              value={r.key || ""}
+              onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, key: e.target.value } : x)))}
+            />
+            <select className="inp narrow" value={r.type || "text"} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
               <option value="text">متن</option>
               <option value="number">عدد</option>
               <option value="email">ایمیل</option>
@@ -406,29 +463,16 @@ function FormFieldsEditor({ value, onChange }: { value: any; onChange: (v: any) 
               <option value="file">فایل</option>
             </select>
             <label className="check-label">
-              <input
-                type="checkbox"
-                checked={r.required !== false}
-                onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, required: e.target.checked } : x)))}
-              />
+              <input type="checkbox" checked={r.required !== false} onChange={(e) => set(rows.map((x, j) => (j === i ? { ...x, required: e.target.checked } : x)))} />
               اجباری
             </label>
-            <button
-              type="button"
-              className="icon-btn tiny danger push-end"
-              onClick={() => set(rows.filter((_, j) => j !== i))}
-              title="حذف فیلد"
-            >
+            <button type="button" className="icon-btn tiny danger push-end" onClick={() => set(rows.filter((_, j) => j !== i))} title="حذف فیلد">
               <Icon name="trash" size={13} />
             </button>
           </div>
         </div>
       ))}
-      <button
-        type="button"
-        className="btn ghost small"
-        onClick={() => set([...rows, { key: `field_${rows.length + 1}`, label: "فیلد جدید", type: "text", required: true }])}
-      >
+      <button type="button" className="btn ghost small" onClick={() => set([...rows, { key: `field_${rows.length + 1}`, label: "فیلد جدید", type: "text", required: true }])}>
         <Icon name="plus" size={13} /> افزودن فیلد فرم
       </button>
     </div>
@@ -442,15 +486,14 @@ function KeyboardEditor({ value, onChange }: { value: any; onChange: (v: any) =>
   const set = (next: string[][]) => onChange(next);
   return (
     <div className="rows-editor">
+      {rows.length === 0 && <div className="hint">هنوز ردیفی اضافه نشده است.</div>}
       {rows.map((row, i) => (
         <RowShell key={i} onRemove={() => set(rows.filter((_, j) => j !== i))}>
           <input
             className="inp"
             placeholder="متن دکمه‌ها با ویرگول: گزینه ۱، گزینه ۲"
             value={row.join("، ")}
-            onChange={(e) =>
-              set(rows.map((r, j) => (j === i ? e.target.value.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : r)))
-            }
+            onChange={(e) => set(rows.map((r, j) => (j === i ? e.target.value.split(/[,،]/).map((s) => s.trim()).filter(Boolean) : r)))}
           />
         </RowShell>
       ))}
@@ -464,6 +507,16 @@ function KeyboardEditor({ value, onChange }: { value: any; onChange: (v: any) =>
 export default function Inspector(props: Props) {
   const { node, spec, workflow, mode, issues, categories, onClose, showClose } = props;
   const [advOpen, setAdvOpen] = useState(mode === "pro");
+  const [saveVar, setSaveVar] = useState("");
+  const [savedVar, setSavedVar] = useState<string | null>(null);
+  const [saveVarFor, setSaveVarFor] = useState<string | null>(null);
+  const nodeKey = node ? node.id + ":" + node.type : "";
+  useEffect(() => {
+    setSavedVar(null);
+    setSaveVar("");
+    setSaveVarFor(nodeKey);
+  }, [nodeKey]);
+  const answerState = saveVarFor === nodeKey ? savedVar : null;
   const cat = spec ? categories.find((c) => c.id === spec.category) : undefined;
 
   const varGroups: VarGroup[] = useMemo(() => {
@@ -477,9 +530,9 @@ export default function Inspector(props: Props) {
         { label: "شناسه کاربر", path: "user.id" },
       ],
     });
-    groups.push({ title: "ورودی کاربر", items: [{ label: "آخرین ورودی کاربر", path: "input" }] });
+    groups.push({ title: "پاسخ و ورودی کاربر", items: [{ label: "آخرین ورودی کاربر", path: "input" }, { label: "داده کلیک دکمه", path: "input.data" }] });
     const prefix: Record<string, string> = { execution: "vars", user: "user_vars", workflow: "workflow", global: "global" };
-    const scopeTitle: Record<string, string> = { execution: "متغیر اجرا", user: "متغیر کاربر", workflow: "متغیر گردش‌کار", global: "متغیر سراسری" };
+    const scopeTitle: Record<string, string> = { execution: "متغیر اجرا (موقت)", user: "متغیر کاربر (ذخیره دائمی)", workflow: "متغیر گردش‌کار", global: "متغیر سراسری" };
     (["execution", "user", "workflow", "global"] as const).forEach((scope) => {
       const items = (workflow.var_defs || [])
         .filter((v) => (v.scope || "user") === scope)
@@ -495,7 +548,7 @@ export default function Inspector(props: Props) {
         .filter((p) => p.kind === "data")
         .forEach((p) => outItems.push({ label: `${n.title} ← ${p.label}`, path: `out.${n.id}.${p.key}` }));
     });
-    if (outItems.length) groups.push({ title: "خروجی بلوک‌ها", items: outItems });
+    if (outItems.length) groups.push({ title: "خروجی بلوک‌های دیگر", items: outItems });
     return groups;
   }, [workflow, node?.id, props.specs]);
 
@@ -504,8 +557,8 @@ export default function Inspector(props: Props) {
       <div className="inspector panel">
         <div className="panel-head">
           <div className="panel-title">
-            <Icon name="settings" size={17} />
-            <span>تنظیمات گردش‌کار</span>
+            <Icon name="sliders" size={17} />
+            <span>گردش‌کار و پروژه</span>
           </div>
           {showClose && (
             <button className="icon-btn mobile-only" onClick={onClose} title="بستن">
@@ -514,9 +567,12 @@ export default function Inspector(props: Props) {
           )}
         </div>
         <div className="inspector-body">
-          <div className="empty-note">
-            <Icon name="click" size={24} />
-            <p>برای دیدن تنظیمات، یک بلوک روی بوم انتخاب کنید.</p>
+          <div className="empty-note" style={{ paddingTop: 18, paddingBottom: 18 }}>
+            <span className="canvas-empty-art" style={{ width: 54, height: 54, borderRadius: 16, marginBottom: 2 }}>
+              <Icon name="click" size={24} />
+            </span>
+            <h4>یک بلوک انتخاب کنید</h4>
+            <p>برای دیدن و ویرایش تنظیمات، روی هر بلوک بوم بزنید. با دوبار کلیک هم می‌توانید بلوک‌ها را جابه‌جا کنید.</p>
           </div>
 
           <div className="section">
@@ -545,21 +601,13 @@ export default function Inspector(props: Props) {
                   value={v.name}
                   onChange={(e) => props.onChangeVarDefs(workflow.var_defs.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
                 />
-                <select
-                  className="inp tiny"
-                  value={v.scope}
-                  onChange={(e) => props.onChangeVarDefs(workflow.var_defs.map((x, j) => (j === i ? { ...x, scope: e.target.value } : x)))}
-                >
+                <select className="inp tiny" value={v.scope} onChange={(e) => props.onChangeVarDefs(workflow.var_defs.map((x, j) => (j === i ? { ...x, scope: e.target.value } : x)))}>
                   <option value="user">کاربر</option>
                   <option value="workflow">گردش‌کار</option>
                   <option value="execution">اجرا</option>
                   <option value="global">سراسری</option>
                 </select>
-                <select
-                  className="inp tiny"
-                  value={v.type}
-                  onChange={(e) => props.onChangeVarDefs(workflow.var_defs.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}
-                >
+                <select className="inp tiny" value={v.type} onChange={(e) => props.onChangeVarDefs(workflow.var_defs.map((x, j) => (j === i ? { ...x, type: e.target.value } : x)))}>
                   <option value="text">متن</option>
                   <option value="number">عدد</option>
                   <option value="boolean">درست/نادرست</option>
@@ -573,12 +621,7 @@ export default function Inspector(props: Props) {
                   value={String(v.default ?? "")}
                   onChange={(e) => props.onChangeVarDefs(workflow.var_defs.map((x, j) => (j === i ? { ...x, default: e.target.value } : x)))}
                 />
-                <button
-                  type="button"
-                  className="icon-btn tiny danger"
-                  title="حذف متغیر"
-                  onClick={() => props.onChangeVarDefs(workflow.var_defs.filter((_, j) => j !== i))}
-                >
+                <button type="button" className="icon-btn tiny danger" title="حذف متغیر" onClick={() => props.onChangeVarDefs(workflow.var_defs.filter((_, j) => j !== i))}>
                   <Icon name="x" size={13} />
                 </button>
               </div>
@@ -586,12 +629,7 @@ export default function Inspector(props: Props) {
             <button
               type="button"
               className="btn ghost small"
-              onClick={() =>
-                props.onChangeVarDefs([
-                  ...(workflow.var_defs || []),
-                  { name: `var_${(workflow.var_defs || []).length + 1}`, type: "text", scope: "user", default: "" },
-                ])
-              }
+              onClick={() => props.onChangeVarDefs([...(workflow.var_defs || []), { name: `var_${(workflow.var_defs || []).length + 1}`, type: "text", scope: "user", default: "" }])}
             >
               <Icon name="plus" size={13} /> متغیر جدید
             </button>
@@ -637,6 +675,7 @@ export default function Inspector(props: Props) {
   const basicFields = visibleFields.filter((f) => !f.advanced);
   const advancedFields = visibleFields.filter((f) => f.advanced);
   const showAdvToggle = advancedFields.length > 0 || mode === "pro";
+  const answerSource = ANSWER_SOURCES[node.type];
 
   const renderField = (f: FieldSpec) => {
     const raw = cfg[f.key] ?? f.default;
@@ -673,7 +712,7 @@ export default function Inspector(props: Props) {
           <label className="switch-row">
             <input type="checkbox" checked={!!raw} onChange={(e) => setCfg(f.key, e.target.checked)} />
             <span className="switch" />
-            <span>{raw ? "بله" : "خیر"}</span>
+            <span>{f.label}</span>
           </label>
         );
         break;
@@ -720,7 +759,7 @@ export default function Inspector(props: Props) {
         control = <KeyValueEditor value={value} onChange={(v) => setCfg(f.key, v)} />;
         break;
       case "conditions":
-        control = <ConditionsEditor value={value} onChange={(v) => setCfg(f.key, v)} groups={varGroups} />;
+        control = <ConditionsEditor value={value} onChange={(v) => setCfg(f.key, v)} groups={varGroups} pro={mode === "pro" || advOpen} />;
         break;
       case "buttons":
         control = <ButtonsEditor value={value} onChange={(v) => setCfg(f.key, v)} />;
@@ -744,6 +783,14 @@ export default function Inspector(props: Props) {
           />
         );
     }
+    if (f.type === "boolean") {
+      return (
+        <div key={f.key} className="field">
+          {control}
+          {f.help && <div className="field-help">{f.help}</div>}
+        </div>
+      );
+    }
     return (
       <div key={f.key} className="field">
         <label className="field-label">
@@ -756,11 +803,13 @@ export default function Inspector(props: Props) {
     );
   };
 
+  const color = cat?.color || "#5b8cff";
+
   return (
     <div className="inspector panel">
       <div className="panel-head">
         <div className="panel-title">
-          <span className="node-icon" style={{ background: `${cat?.color || "#3b82f6"}22`, color: cat?.color || "#3b82f6" }}>
+          <span className="node-icon" style={{ background: `${color}22`, color }}>
             <Icon name={spec.icon} size={16} />
           </span>
           <span>{spec.title}</span>
@@ -780,6 +829,11 @@ export default function Inspector(props: Props) {
         </div>
       </div>
       <div className="inspector-body">
+        {cat && (
+          <span className="insp-cat" style={{ background: `${color}1f`, color }}>
+            <Icon name={cat.icon} size={11} /> {cat.title}
+          </span>
+        )}
         <p className="node-desc">{spec.description}</p>
         {spec.requires && (
           <div className="requires-box">
@@ -788,7 +842,7 @@ export default function Inspector(props: Props) {
           </div>
         )}
         <div className="field">
-          <label className="field-label">عنوان بلوک</label>
+          <label className="field-label">عنوان روی بوم</label>
           <input className="inp" value={node.title} onChange={(e) => props.onChangeNode({ title: e.target.value })} />
         </div>
         {issues.length > 0 && (
@@ -801,6 +855,45 @@ export default function Inspector(props: Props) {
             ))}
           </div>
         )}
+
+        {answerSource && props.onAutoSaveAnswer && (
+          <div className="smart-save">
+            <div className="smart-save-head">
+              <Icon name="sparkles" size={14} /> ذخیره خودکار پاسخ
+            </div>
+            {answerState ? (
+              <div className="smart-save-done">
+                <Icon name="check-circle" size={14} /> پاسخ در متغیر کاربر «{answerState}» ذخیره می‌شود.
+              </div>
+            ) : (
+              <>
+                <p>می‌خواهید {answerSource.label} کاربر به‌صورت خودکار در یک متغیر ذخیره شود؟ نام متغیر را وارد کنید؛ بلوک ذخیره‌سازی خودکار ساخته می‌شود.</p>
+                <div className="smart-save-row">
+                  <input
+                    className="inp"
+                    placeholder="نام متغیر، مثلاً full_name"
+                    dir="ltr"
+                    value={saveVar}
+                    onChange={(e) => setSaveVar(e.target.value.replace(/[^a-zA-Z0-9_]/g, "_"))}
+                  />
+                  <button
+                    type="button"
+                    className="btn primary small"
+                    disabled={!saveVar.trim()}
+                    onClick={() => {
+                      props.onAutoSaveAnswer?.(node.id, saveVar.trim());
+                      setSavedVar(saveVar.trim());
+                      setSaveVarFor(nodeKey);
+                    }}
+                  >
+                    <Icon name="save" size={13} /> ذخیره خودکار
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
         {basicFields.length === 0 && <div className="hint">این بلوک تنظیمات دیگری لازم ندارد.</div>}
         {basicFields.map(renderField)}
 
@@ -812,19 +905,14 @@ export default function Inspector(props: Props) {
             </button>
           </div>
         )}
-        {advOpen && (
+        {advOpen && (advancedFields.length > 0 || mode === "pro") && (
           <div className="advanced-section">
             {advancedFields.map(renderField)}
             {mode === "pro" && (
               <>
                 <div className="field">
                   <label className="field-label">گروه (برای مرتب‌سازی بصری)</label>
-                  <input
-                    className="inp"
-                    placeholder="مثلاً ثبت‌نام"
-                    value={node.group || ""}
-                    onChange={(e) => props.onChangeNode({ group: e.target.value })}
-                  />
+                  <input className="inp" placeholder="مثلاً ثبت‌نام" value={node.group || ""} onChange={(e) => props.onChangeNode({ group: e.target.value })} />
                 </div>
                 <div className="field">
                   <label className="field-label">سیاست خطا و زمان (اختیاری)</label>
@@ -837,9 +925,7 @@ export default function Inspector(props: Props) {
                         min={0}
                         max={3}
                         value={node.policy?.retries ?? 0}
-                        onChange={(e) =>
-                          props.onChangeNode({ policy: { ...(node.policy || {}), retries: Number(e.target.value) } })
-                        }
+                        onChange={(e) => props.onChangeNode({ policy: { ...(node.policy || {}), retries: Number(e.target.value) } })}
                       />
                     </label>
                     <label>
@@ -851,9 +937,7 @@ export default function Inspector(props: Props) {
                         max={120000}
                         step={1000}
                         value={node.policy?.timeout_ms ?? 0}
-                        onChange={(e) =>
-                          props.onChangeNode({ policy: { ...(node.policy || {}), timeout_ms: Number(e.target.value) } })
-                        }
+                        onChange={(e) => props.onChangeNode({ policy: { ...(node.policy || {}), timeout_ms: Number(e.target.value) } })}
                       />
                     </label>
                   </div>

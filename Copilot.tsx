@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { Icon } from "./icons";
-import type { CopilotMode, Diff, Workflow } from "./types";
+import type { CopilotMode, Diff, NodeSpec, Validation, Workflow, WFNode } from "./types";
 import { Spinner } from "./ui";
 
 type ChatItem =
@@ -37,18 +37,29 @@ export default function Copilot({
   onApplyWorkflow,
   onClose,
   showClose,
+  selectedNode,
+  selectedSpec,
+  workflow,
+  validation,
 }: {
   projectId: string;
   aiConfigured: boolean;
   onApplyWorkflow: (workflow: Workflow, message: string) => void;
   onClose: () => void;
   showClose?: boolean;
+  selectedNode?: WFNode | null;
+  selectedSpec?: NodeSpec | null;
+  workflow?: Workflow;
+  validation?: Validation | null;
 }) {
   const [mode, setMode] = useState<CopilotMode>("build");
   const [request, setRequest] = useState("");
   const [items, setItems] = useState<ChatItem[]>([]);
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement | null>(null);
+
+  const errors = validation?.errors.length || 0;
+  const warnings = validation?.warnings.length || 0;
 
   useEffect(() => {
     const el = listRef.current;
@@ -60,14 +71,40 @@ export default function Copilot({
     setRequest("");
   }, [projectId]);
 
-  const send = async (text?: string) => {
+  /** Add current canvas context so the assistant answers about this workflow, not a generic one. */
+  const withContext = (text: string) => {
+    const lines: string[] = [];
+    if (selectedNode && selectedSpec) {
+      const cfg = selectedNode.config || {};
+      const cfgPreview = Object.entries(cfg)
+        .filter(([, v]) => v !== "" && v !== null && v !== undefined && !(Array.isArray(v) && v.length === 0))
+        .slice(0, 8)
+        .map(([k, v]) => `${k}=${typeof v === "string" ? v : JSON.stringify(v)}`)
+        .join("، ");
+      lines.push(`بلوک انتخاب‌شده: «${selectedNode.title}» (type=${selectedNode.type}، ${selectedSpec.title})${cfgPreview ? ` | تنظیمات: ${cfgPreview}` : ""}`);
+    }
+    if (workflow) {
+      lines.push(`اندازه گردش‌کار: ${workflow.nodes.length} بلوک، ${workflow.edges.length} اتصال، ${workflow.tables.length} جدول داده`);
+    }
+    if (validation) {
+      lines.push(`اعتبارسنجی: ${errors} خطا، ${warnings} هشدار${validation.errors.length ? " | خطاها: " + validation.errors.slice(0, 4).map((e) => e.message).join("؛ ") : ""}`);
+    }
+    if (!lines.length) return { full: text, context: "" };
+    const ctx = lines.join("\n");
+    return { full: `[زمینه پروژه]\n${ctx}\n\n[درخواست کاربر]\n${text}`, context: ctx };
+  };
+
+  const send = async (text?: string, modeOverride?: CopilotMode) => {
     const value = (text ?? request).trim();
     if (!value || sending) return;
+    const useMode = modeOverride || mode;
+    if (modeOverride) setMode(modeOverride);
     setRequest("");
     setItems((cur) => [...cur, { role: "user", text: value }]);
     setSending(true);
     try {
-      const res = await api.copilot(projectId, value, mode);
+      const { full } = withContext(value);
+      const res = await api.copilot(projectId, full, useMode);
       setItems((cur) => [
         ...cur,
         {
@@ -119,6 +156,11 @@ export default function Copilot({
         <div className="panel-title">
           <Icon name="sparkles" size={17} />
           <span>دستیار هوش مصنوعی</span>
+          {aiConfigured && (
+            <span className="chip ok" style={{ fontSize: 10, padding: "0 7px" }}>
+              فعال
+            </span>
+          )}
         </div>
         {showClose && (
           <button className="icon-btn mobile-only" onClick={onClose} title="بستن">
@@ -128,13 +170,12 @@ export default function Copilot({
       </div>
 
       {!aiConfigured && (
-        <div className="notice-box">
+        <div className="notice-box" style={{ margin: "10px 11px 0" }}>
           <Icon name="info" size={15} />
           <div>
             <b>سرویس هوش مصنوعی تنظیم نشده است.</b>
             <p>
-              برای فعال شدن Copilot، متغیرهای <code>AI_API_KEY</code>، <code>AI_MODEL</code> و (در صورت نیاز){" "}
-              <code>AI_BASE_URL</code> را در تنظیمات سرور بگذارید. بقیه امکانات استودیو بدون آن کار می‌کنند.
+              برای فعال شدن Copilot، متغیرهای <code>AI_API_KEY</code>، <code>AI_MODEL</code> و (در صورت نیاز) <code>AI_BASE_URL</code> را در تنظیمات سرور بگذارید. بقیه امکانات استودیو بدون آن کار می‌کنند.
             </p>
           </div>
         </div>
@@ -144,12 +185,45 @@ export default function Copilot({
         {items.length === 0 && (
           <div className="copilot-welcome">
             <div className="copilot-hero">
-              <Icon name="wand" size={26} />
-              <h4>چه رباتی بسازیم؟</h4>
-              <p>
-                درخواست خود را ساده بنویسید. Copilot فقط با بلوک‌های واقعی کتابخانه گردش‌کار می‌سازد، آن را اعتبارسنجی
-                می‌کند و تغییرات را پس از تأیید شما اعمال می‌کند.
-              </p>
+              <span className="copilot-hero-icon">
+                <Icon name="wand" size={22} />
+              </span>
+              <h4>چه چیزی بسازیم یا بهتر کنیم؟</h4>
+              <p>درخواست خود را ساده بنویسید. Copilot فقط با بلوک‌های واقعی کتابخانه گردش‌کار می‌سازد، آن را اعتبارسنجی می‌کند و تغییرات را پس از تأیید شما اعمال می‌کند.</p>
+              {(selectedNode || errors > 0) && (
+                <div className="copilot-context">
+                  {selectedNode && selectedSpec && (
+                    <span className="ctx-chip">
+                      <Icon name={selectedSpec.icon} size={11} /> بلوک انتخاب‌شده: {selectedNode.title}
+                    </span>
+                  )}
+                  {errors > 0 && (
+                    <span className="ctx-chip" style={{ color: "var(--err-text)", borderColor: "var(--err-line)" }}>
+                      <Icon name="alert-triangle" size={11} /> {errors} خطا در گردش‌کار
+                    </span>
+                  )}
+                  {workflow && (
+                    <span className="ctx-chip">
+                      <Icon name="boxes" size={11} /> {workflow.nodes.length} بلوک
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="copilot-quick">
+              {selectedNode && (
+                <button disabled={!aiConfigured} onClick={() => send("این بلوک چه کاری انجام می‌دهد و چه تنظیماتی برایش بهتر است؟ به زبان ساده توضیح بده.", "explain")}>
+                  <Icon name="info" size={12} /> توضیح بلوک انتخاب‌شده
+                </button>
+              )}
+              <button disabled={!aiConfigured} onClick={() => send("گردش‌کار فعلی را بررسی کن و پیشنهادهای ساده برای بهبود و ساده‌تر شدن آن بده.", "modify")}>
+                <Icon name="sparkles" size={12} /> پیشنهاد بهبود
+              </button>
+              {errors > 0 && (
+                <button disabled={!aiConfigured} onClick={() => send("خطاهای اعتبارسنجی فعلی را بررسی و رفع کن.", "fix")}>
+                  <Icon name="bug" size={12} /> رفع خطاهای فعلی
+                </button>
+              )}
             </div>
             {EXAMPLES.map((ex, i) => (
               <button key={i} className="example-chip" onClick={() => setRequest(ex)} disabled={!aiConfigured}>
@@ -237,7 +311,7 @@ export default function Copilot({
         {sending && (
           <div className="copilot-msg assistant">
             <div className="copilot-bubble assistant">
-              <Spinner label="در حال طراحی گردش‌کار..." />
+              <Spinner label="در حال بررسی گردش‌کار..." />
             </div>
           </div>
         )}
@@ -246,12 +320,7 @@ export default function Copilot({
       <div className="copilot-compose">
         <div className="mode-chips">
           {MODES.map((m) => (
-            <button
-              key={m.value}
-              className={"mode-chip" + (mode === m.value ? " active" : "")}
-              onClick={() => setMode(m.value)}
-              title={m.hint}
-            >
+            <button key={m.value} className={"mode-chip" + (mode === m.value ? " active" : "")} onClick={() => setMode(m.value)} title={m.hint}>
               {m.label}
             </button>
           ))}
@@ -271,7 +340,7 @@ export default function Copilot({
             <Icon name={sending ? "loader" : "sparkles"} size={15} /> ارسال
           </button>
         </div>
-        <div className="hint">هیچ تغییری بدون تأیید شما اعمال نمی‌شود. AI فقط ساختار معتبر پیشنهاد می‌دهد.</div>
+        <div className="hint">Copilot از بلوک انتخاب‌شده و وضعیت گردش‌کار شما آگاه است. هیچ تغییری بدون تأیید شما اعمال نمی‌شود.</div>
       </div>
     </div>
   );
@@ -305,7 +374,9 @@ function DiffView({ diff }: { diff: Diff }) {
       {diff.modified_nodes.map((n) => (
         <div key={n.id} className="diff-line mod">
           <span className="diff-tag">اصلاح</span> {n.title}
-          <small>{n.changed.includes("config") ? "تنظیمات" : ""} {n.changed.includes("title") ? "عنوان" : ""}</small>
+          <small>
+            {n.changed.includes("config") ? "تنظیمات" : ""} {n.changed.includes("title") ? "عنوان" : ""}
+          </small>
         </div>
       ))}
       {diff.removed_nodes.map((n) => (

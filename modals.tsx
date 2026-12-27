@@ -6,6 +6,7 @@ import { CopyButton, Modal, Spinner } from "./ui";
 
 // ============================== پروژه‌ها و قالب‌ها ==============================
 export function ProjectsModal({
+  initialTab,
   projects,
   templates,
   currentId,
@@ -15,6 +16,7 @@ export function ProjectsModal({
   onDeleted,
   onReload,
 }: {
+  initialTab?: "projects" | "new";
   projects: ProjectBrief[];
   templates: TemplateInfo[];
   currentId?: string;
@@ -28,7 +30,7 @@ export function ProjectsModal({
   const [template, setTemplate] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tab, setTab] = useState<"projects" | "new">("projects");
+  const [tab, setTab] = useState<"projects" | "new">(initialTab || "projects");
 
   const create = async (tpl?: string) => {
     if (busy) return;
@@ -56,7 +58,7 @@ export function ProjectsModal({
   };
 
   return (
-    <Modal title="پروژه‌ها" icon="folder" onClose={onClose} wide>
+    <Modal title="پروژه‌ها و قالب‌ها" icon="folder" onClose={onClose} wide>
       <div className="modal-tabs">
         <button className={tab === "projects" ? "active" : ""} onClick={() => setTab("projects")}>
           <Icon name="folder" size={15} /> پروژه‌های من ({projects.length})

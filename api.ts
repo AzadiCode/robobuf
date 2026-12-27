@@ -29,8 +29,8 @@ export function initTelegram() {
   try {
     w.ready();
     w.expand();
-    if (w.setHeaderColor) w.setHeaderColor("#0b0e14");
-    if (w.setBackgroundColor) w.setBackgroundColor("#0b0e14");
+    if (w.setHeaderColor) w.setHeaderColor("#0e1420");
+    if (w.setBackgroundColor) w.setBackgroundColor("#0e1420");
   } catch {
     /* ignore */
   }

@@ -3,6 +3,8 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig({
   plugins: [react()],
+  // Source files win over the built ui.js in the repo root, so repeated builds stay correct.
+  resolve: { extensions: [".tsx", ".ts", ".jsx", ".js", ".mjs", ".json"] },
   build: {
     outDir: "dist",
     rollupOptions: { output: { entryFileNames: "ui.js", assetFileNames: "ui.[ext]" } },
