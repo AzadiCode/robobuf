@@ -13,6 +13,8 @@ import ai_copilot
 import ai_planner
 from web import (App, FileResponse, HTMLResponse, HTTPException, JSONResponse, Request,
                  run_in_threadpool)
+import hashlib
+import tg
 import config
 import db
 import editor
@@ -32,12 +34,30 @@ log = logging.getLogger("studio.app")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
+def studio_secret():
+    return hashlib.sha256(f"studio:{config.SECRET_KEY}:{config.STUDIO_BOT_TOKEN}".encode()).hexdigest()[:40]
+
+
+async def register_studio_webhook():
+    """بدون این ثبت، ربات استودیو /start را دریافت نمی‌کند."""
+    if not (config.STUDIO_BOT_TOKEN and config.BASE_URL.startswith("https://")):
+        return
+    try:
+        await tg.Bot(config.STUDIO_BOT_TOKEN).call("setWebhook", {
+            "url": f"{config.BASE_URL}/webhook/studio", "secret_token": studio_secret(),
+            "allowed_updates": ["message", "callback_query"]})
+        log.info("Studio webhook registered.")
+    except Exception as exc:
+        log.error("ثبت Webhook استودیو ناموفق بود: %s", type(exc).__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app):
     missing = config.missing_env()
     if missing:
         raise RuntimeError("متغیرهای محیطی ضروری تنظیم نشده‌اند: " + ", ".join(missing))
     db.init()
+    await register_studio_webhook()
     stop_event, task = None, None
     if config.INLINE_WORKER and not os.getenv("DISABLE_INLINE_WORKER"):
         stop_event = asyncio.Event()
@@ -412,6 +432,9 @@ async def telegram_webhook(hid: str, request: Request):
 async def studio_webhook(request: Request):
     if not config.STUDIO_BOT_TOKEN:
         raise HTTPException(status_code=404, detail="studio bot is not configured")
+    given = request.headers.get("x-telegram-bot-api-secret-token", "")
+    if not hmac.compare_digest(given.encode(), studio_secret().encode()):
+        raise HTTPException(status_code=403, detail="forbidden")
     try:
         update = await request.json()
     except ValueError:
@@ -465,7 +488,3 @@ def _ui(name):
 
 for _path, _file in (("/", "ui.html"), ("/ui.js", "ui.js"), ("/ui.css", "ui.css")):
     app.get(_path, include_in_schema=False)(_ui(_file))
-
-
-if os.getenv("RENDER"):
-    app.start()  # Worker و زمان‌بندی بدون انتظار برای اولین درخواست شروع شوند
