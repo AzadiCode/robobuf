@@ -266,6 +266,9 @@ def validate(workflow, project_tables=None):
             data_pairs.add(pair)
         else:
             branches = {"exec", "error"} | {b.key for b in src_spec.branches()}
+            # انتخاب از گزینه‌ها: هر گزینه می‌تواند خروجی اجرای جدا داشته باشد (opt:1، opt:2، ...)
+            if nodes[src].get("type") == "selection" and re.fullmatch(r"opt:\d{1,3}", handle):
+                branches.add(handle)
             if handle not in branches:
                 errors.append(_issue("error", f"خروجی «{handle}» در بلوک «{src_spec.title}» وجود ندارد.",
                                      src, edge_id=eid, code="exec_handle"))

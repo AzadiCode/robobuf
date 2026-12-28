@@ -382,6 +382,8 @@ def _response(result, io, diag=None):
         "visited": result.visited, "vars": result.vars, "outputs": result.outputs,
         "diagnostics": diag or {"errors": [], "warnings": [], "ok": True},
         "sim_user": io._public_user(io.users.get(io.current_uid) or {}),
+        "user_vars": copy.deepcopy((io.users.get(io.current_uid) or {}).get("_vars") or {}),
+        "workflow_vars": copy.deepcopy(io.workflow_vars),
         "tables": {name: list(bucket.values()) for name, bucket in io.records.items()},
     }
     return payload
@@ -425,7 +427,13 @@ def resume_sim(project, workflow, input_payload):
             input_data["file_type"] = "audio"
         display = stringify(payload.get("text") or payload.get("callback_data") or "📎 فایل")
         if kind == "callback":
-            display = f"👆 کلیک دکمه: {display}"
+            data = stringify(payload.get("callback_data", ""))
+            label = ""
+            for btn_row in (wait.get("buttons") or []):
+                for btn in (btn_row if isinstance(btn_row, list) else [btn_row]):
+                    if isinstance(btn, dict) and stringify(btn.get("value", "")) == data:
+                        label = stringify(btn.get("text", ""))
+            display = f"👆 {label or display}"
         io._add({"role": "user", "type": "message", "text": display})
         event = checkpoint.get("event") or {}
         user = checkpoint.get("user") or {"id": SIM_USER_ID, "first_name": "کاربر آزمایشی", "tags": [], "status": "active"}

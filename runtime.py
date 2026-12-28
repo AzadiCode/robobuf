@@ -545,6 +545,21 @@ async def _active_context(project_id, version_no=None):
 
 
 async def process_update(bot_id, update):
+    """پردازش Update + پاسخ خودکار به CallbackQuery (تا دکمه در تلگرام معطل نماند)."""
+    result = await _process_update(bot_id, update)
+    try:
+        cb = (update or {}).get("callback_query") or {}
+        if cb.get("id"):
+            bot_info = _get_bot_row(bot_id)
+            token = db.decrypt(bot_info["token_enc"]) if bot_info else None
+            if token:
+                await tg.Bot(token).call("answerCallbackQuery", {"callback_query_id": cb["id"]})
+    except Exception as exc:  # بهترین تلاش؛ خطای پاسخ کال‌بک اجرای اصلی را خراب نمی‌کند
+        log.warning("answerCallbackQuery failed: %s", exc.__class__.__name__)
+    return result
+
+
+async def _process_update(bot_id, update):
     bot_info = _get_bot_row(bot_id)
     if not bot_info or not bot_info.get("active_version"):
         return {"skipped": "inactive"}

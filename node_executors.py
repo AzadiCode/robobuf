@@ -864,6 +864,10 @@ async def ex_input_text(ctx, cfg, node):
         error = error_message
     if error:
         return await _rewait(ctx, chat_id, error, {"kind": "text", "accept": "message", "node_id": node["id"]})
+    save_var = stringify(cfg.get("save_var", "")).strip()
+    if save_var:
+        ctx.set_var("user", save_var, text)
+        await ctx.io.persist_var("user", save_var, text)
     return {"text": text, "value": text}
 
 
@@ -896,6 +900,10 @@ async def ex_input_number(ctx, cfg, node):
             error = error_message
     if error:
         return await _rewait(ctx, chat_id, error, {"kind": "number", "accept": "message", "node_id": node["id"]})
+    save_var = stringify(cfg.get("save_var", "")).strip()
+    if save_var:
+        ctx.set_var("user", save_var, value)
+        await ctx.io.persist_var("user", save_var, value)
     return {"value": value, "text": raw}
 
 
@@ -1063,7 +1071,7 @@ async def ex_selection(ctx, cfg, node):
             wait["message_id"] = res.get("message_id")
             ctx.wait_spec = wait
             return None
-        return {"value": chosen["value"], "label": chosen["label"]}
+        return _selection_result(ctx, cfg, options, chosen)
     buttons = [[{"text": o["label"][:64], "action": "callback", "value": f"sel:{node['id']}:{i + 1}"} for i, o in enumerate(options)]][:1]
     # حداکثر ۳ دکمه در هر ردیف
     buttons = []
@@ -1093,8 +1101,20 @@ async def ex_selection(ctx, cfg, node):
         wait["message_id"] = res.get("message_id")
         ctx.wait_spec = wait
         return None
-    return {"value": chosen["value"], "label": chosen["label"]}
-# ======================= F. Integrations & Advanced =======================
+    return _selection_result(ctx, cfg, options, chosen)
+
+
+def _selection_result(ctx, cfg, options, chosen):
+    """نتیجه انتخاب + مسیر جدای هر گزینه + ذخیره در متغیر کاربر."""
+    index = next((i for i, o in enumerate(options) if o is chosen), 0)
+    save_var = stringify(cfg.get("save_var", "")).strip()
+    if save_var:
+        ctx.set_var("user", save_var, chosen["value"])
+    result = {"value": chosen["value"], "label": chosen["label"], "index": index + 1}
+    if is_truthy(cfg.get("branch", True)):
+        result["_branch"] = f"opt:{index + 1}"
+    return result
+# ======================= F. Integrations & Advanced =======
 import ipaddress
 import socket
 from urllib.parse import urlparse
@@ -1160,7 +1180,13 @@ async def ex_http_request(ctx, cfg, node):
         parsed = resp.json()
     except ValueError:
         parsed = None
-    return {"status": resp.status_code, "ok": 200 <= resp.status_code < 300, "json": parsed, "text": text}
+    result = {"status": resp.status_code, "ok": 200 <= resp.status_code < 300, "json": parsed, "text": text}
+    save_var = stringify(cfg.get("save_var", "")).strip()
+    if save_var:
+        value = parsed if parsed is not None else text
+        ctx.set_var("user", save_var, value)
+        await ctx.io.persist_var("user", save_var, value)
+    return result
 
 
 async def ex_json_select(ctx, cfg, node):
