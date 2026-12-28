@@ -28,7 +28,7 @@ export function initTelegram() {
   if (!w) return;
   try {
     w.ready();
-    w.expand();
+    // Do not call expand(): it overrides Telegram Main Mini App compact mode.
     if (w.setHeaderColor) w.setHeaderColor("#0e1420");
     if (w.setBackgroundColor) w.setBackgroundColor("#0e1420");
   } catch {

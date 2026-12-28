@@ -844,10 +844,15 @@ async def studio_bot_update(update):
         if text.startswith("/id"):
             await bot_api.send_message(src.get("id"), f"🆔 شناسه تلگرام شما: <code>{src.get('id')}</code>")
             return {"ok": True}
-        open_url = config.BASE_URL if config.BASE_URL.startswith("https://") else ""
+        # Open the configured Main Mini App through a Telegram deep link so
+        # mode=compact is honored. A regular inline web_app button cannot request
+        # Main Mini App compact mode.
+        bot_info = await bot_api.get_me()
+        bot_username = stringify((bot_info or {}).get("username", "")).lstrip("@")
+        open_url = f"https://t.me/{bot_username}?startapp&mode=compact" if bot_username else ""
         markup = None
         if open_url:
-            markup = {"inline_keyboard": [[{"text": "🚀 باز کردن استودیو", "web_app": {"url": open_url}}]]}
+            markup = {"inline_keyboard": [[{"text": "🚀 باز کردن استودیو", "url": open_url}]]}
         await bot_api.send_message(
             src.get("id"),
             "سلام 👋\nبه <b>Telegram Bot Studio</b> خوش آمدید.\n"
