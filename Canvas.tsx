@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Category, EditorMode, NodeSpec, Validation, WFEdge, WFNode, Workflow } from "./types";
 import { Icon } from "./icons";
 
-export const NODE_W = 184;
-export const HEADER = 126;
+export const NODE_W = 168;
+export const HEADER = 132;
 export const TOP = 22;
 export const ROW = 24;
 export const SUMMARY_H = 34;
@@ -183,6 +183,13 @@ export default function Canvas(props: Props) {
 
   const userAdjusted = useRef(false);
   const fitRef = useRef<() => void>(() => {});
+  const arrangeRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    const onArrange = () => arrangeRef.current();
+    window.addEventListener("studio:arrange", onArrange);
+    return () => window.removeEventListener("studio:arrange", onArrange);
+  }, []);
 
   const fitView = useCallback(() => {
     const el = containerRef.current;
@@ -610,6 +617,7 @@ export default function Canvas(props: Props) {
     userAdjusted.current = false;
     window.setTimeout(() => fitView(), 30);
   };
+  arrangeRef.current = autoArrange;
 
   // --- Minimap geometry ---
   const mini = useMemo(() => {

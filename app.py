@@ -486,7 +486,6 @@ def _ui(name):
     return serve
 
 
-# "/" و "/v7" رابط جدید (استودیوی نمونه)؛ "/classic" رابط کلاسیک React.
-for _path, _file in (("/", "v7.html"), ("/v7", "v7.html"), ("/classic", "ui.html"),
-                     ("/ui.js", "ui.js"), ("/ui.css", "ui.css")):
+# رابط واقعی استودیو (React، ساخته‌شده در ui.html)؛ فقط همین فایل‌ها سرو می‌شوند.
+for _path, _file in (("/", "ui.html"), ("/ui.js", "ui.js"), ("/ui.css", "ui.css")):
     app.get(_path, include_in_schema=False)(_ui(_file))
