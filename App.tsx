@@ -140,8 +140,8 @@ export default function App() {
     });
   }, []);
 
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(!isMobile);
+  const [sidebarOpen, setSidebarOpen] = useState(!isMobile);
   const [sideTab, setSideTab] = useState<SideTab>("inspector");
   const sideTabRef = useRef(sideTab);
   sideTabRef.current = sideTab;
@@ -1160,8 +1160,6 @@ export default function App() {
         onOpenMore={openMore}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
-        onSave={() => saveNow(workflowRef.current)}
-        onArrange={() => window.dispatchEvent(new Event("studio:arrange"))}
       />
 
       {anySheet && <div className="sheet-backdrop" onClick={closeSheets} />}

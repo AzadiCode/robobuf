@@ -145,17 +145,10 @@ type Props = {
 type View = { x: number; y: number; k: number };
 
 const EDGE_COLORS: Record<string, string> = {
-  exec: "#5b8cff",
-  conditional: "#a78bfa",
+  exec: "#4a5168",
+  conditional: "#4a5168",
   data: "#2fd4a8",
 };
-
-function markerId(kind: string, selected: boolean): string {
-  if (selected) return "arrow-selected";
-  if (kind === "data") return "arrow-data";
-  if (kind === "conditional") return "arrow-cond";
-  return "arrow-exec";
-}
 
 export default function Canvas(props: Props) {
   const { workflow, specs, categories, mode, selected, selectedEdgeId, validation, runVisited, runFailedNode, fitKey } = props;
@@ -170,6 +163,7 @@ export default function Canvas(props: Props) {
   const [quickAdd, setQuickAdd] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [showMini, setShowMini] = useState(true);
+  const animRef = useRef<number | null>(null);
 
   const nodeById = useMemo(() => new Map(workflow.nodes.map((n) => [n.id, n])), [workflow.nodes]);
   const catById = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
@@ -619,6 +613,60 @@ export default function Canvas(props: Props) {
   };
   arrangeRef.current = autoArrange;
 
+  // Slide the canvas to a target view (the sample follows the selected block).
+  const animateTo = useCallback((target: View) => {
+    if (animRef.current) cancelAnimationFrame(animRef.current);
+    const from = viewRef.current;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, (t - t0) / 320);
+      const e = 1 - Math.pow(1 - p, 3);
+      setView({
+        x: from.x + (target.x - from.x) * e,
+        y: from.y + (target.y - from.y) * e,
+        k: from.k + (target.k - from.k) * e,
+      });
+      if (p < 1) animRef.current = requestAnimationFrame(step);
+    };
+    animRef.current = requestAnimationFrame(step);
+  }, []);
+
+  // When one block is picked, bring it into view instead of leaving it off-screen.
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (selected.size !== 1) {
+      followed.current = null;
+      return;
+    }
+    const id = Array.from(selected)[0];
+    if (followed.current === id) return;
+    followed.current = id;
+    const el = containerRef.current;
+    const node = nodeById.get(id);
+    const spec = node ? specs.get(node.type) : undefined;
+    if (!el || !node || !spec) return;
+    const rows = getRightPorts(spec, mode === "pro");
+    const summary = nodeSummary(node, spec);
+    const h = nodeHeight(spec, rows, summary ? SUMMARY_H : 0);
+    const rect = el.getBoundingClientRect();
+    const v = viewRef.current;
+    const left = node.pos.x * v.k + v.x;
+    const top = node.pos.y * v.k + v.y;
+    const w = NODE_W * v.k;
+    const hh = h * v.k;
+    const pad = 26;
+    const inside = left > pad && top > pad && left + w < rect.width - pad && top + hh < rect.height - pad;
+    if (inside) return;
+    userAdjusted.current = true;
+    const safeTop = props.mobile ? 76 : 62;
+    animateTo({
+      k: v.k,
+      x: rect.width / 2 - (node.pos.x + NODE_W / 2) * v.k,
+      y: safeTop + (rect.height - safeTop) / 2 - (node.pos.y + h / 2) * v.k,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected, nodeById, specs, mode]);
+
   // --- Minimap geometry ---
   const mini = useMemo(() => {
     const nodes = workflow.nodes;
@@ -676,6 +724,24 @@ export default function Canvas(props: Props) {
   const errorsCount = validation?.errors.length || 0;
   const warningsCount = validation?.warnings.length || 0;
 
+  // A small Telegram-style preview of the picked block's message.
+  const previewNode = selected.size === 1 ? nodeById.get(Array.from(selected)[0]) || null : null;
+  const preview = useMemo(() => {
+    if (!previewNode) return null;
+    const spec = specs.get(previewNode.type);
+    if (!spec) return null;
+    const c = (previewNode.config || {}) as any;
+    const text = String(c.text ?? c.prompt ?? c.message ?? c.caption ?? "").trim();
+    const rows = Array.isArray(c.buttons) ? c.buttons : [];
+    const buttons: string[] = rows
+      .flatMap((row: any) => (Array.isArray(row) ? row : [row]))
+      .map((b: any) => (typeof b === "string" ? b : b?.text))
+      .filter(Boolean)
+      .slice(0, 4);
+    if (!text && !buttons.length) return null;
+    return { text, buttons };
+  }, [previewNode, specs]);
+
   return (
     <div
       ref={containerRef}
@@ -693,20 +759,6 @@ export default function Canvas(props: Props) {
     >
       <div className="canvas-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
         <svg className="edges-layer" width="1" height="1" style={{ overflow: "visible" }}>
-          <defs>
-            <marker id="arrow-exec" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill={EDGE_COLORS.exec} />
-            </marker>
-            <marker id="arrow-cond" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill={EDGE_COLORS.conditional} />
-            </marker>
-            <marker id="arrow-data" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill={EDGE_COLORS.data} />
-            </marker>
-            <marker id="arrow-selected" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--accent)" />
-            </marker>
-          </defs>
           {renderedEdges.map(({ edge, d, color }) => {
             const isSel = edge.id === selectedEdgeId;
             const hasIssue = validation?.errors.some((e) => e.edge_id === edge.id);
@@ -732,11 +784,10 @@ export default function Canvas(props: Props) {
                   d={d}
                   fill="none"
                   stroke={stroke}
-                  strokeWidth={isSel ? 3 : 2.2}
+                  strokeWidth={isSel ? 2.4 : 1.5}
                   strokeLinecap="round"
                   strokeDasharray={edge.kind === "data" ? "6 5" : undefined}
-                  markerEnd={`url(#${markerId(edge.kind, isSel)})`}
-                  className="edge-static"
+                  className={"edge-static" + (visitedSet.has(edge.source) && visitedSet.has(edge.target) ? " live" : "")}
                   pointerEvents="none"
                 />
               </g>
@@ -756,8 +807,8 @@ export default function Canvas(props: Props) {
               <path
                 d={edgePath(connectingOrigin.x, connectingOrigin.y, connecting.x, connecting.y)}
                 fill="none"
-                stroke={connecting.kind === "data" ? EDGE_COLORS.data : EDGE_COLORS.exec}
-                strokeWidth={2.2}
+                stroke={connecting.kind === "data" ? EDGE_COLORS.data : "#8b93ab"}
+                strokeWidth={1.8}
                 strokeDasharray="6 5"
                 strokeLinecap="round"
                 pointerEvents="none"
@@ -779,7 +830,7 @@ export default function Canvas(props: Props) {
             );
           }
           const cat = catById.get(spec.category);
-          const color = cat?.color || "#5b8cff";
+          const color = spec.entry ? "#35e0a1" : cat?.color || "#5b8cff";
           const hasErrorEdge = workflow.edges.some((x) => x.source === node.id && x.sourceHandle === "error");
           const showError = mode === "pro" || hasErrorEdge;
           const rightRows = getRightPorts(spec, showError, hasErrorEdge);
@@ -950,6 +1001,26 @@ export default function Canvas(props: Props) {
           );
         })}
 
+        {previewNode && preview && (
+          <div
+            className="tg-preview"
+            dir="rtl"
+            style={{ left: previewNode.pos.x + NODE_W + 26, top: previewNode.pos.y + 10 }}
+          >
+            <div className="tp-head">
+              <span>پیش‌نمایش پیام</span>
+              <span>ربات</span>
+            </div>
+            {preview.text ? <div className="tp-text">{preview.text}</div> : null}
+            {preview.buttons.length > 0 && (
+              <div className="tp-btns">
+                {preview.buttons.map((b, i) => (
+                  <span key={i}>{b}</span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {quickAdd && quickNode && quickOptions.length > 0 && (
           <div
             className="quickadd-pop"
@@ -1042,10 +1113,10 @@ export default function Canvas(props: Props) {
         <button className="icon-btn zoom-step" title="بزرگ‌نمایی" onClick={() => zoomAtBy(1.15)}>
           <Icon name="zoom-in" size={16} />
         </button>
-        <span className="zoom-label">{Math.round(view.k * 100)}%</span>
         <button className="icon-btn zoom-step" title="کوچک‌نمایی" onClick={() => zoomAtBy(0.87)}>
           <Icon name="zoom-out" size={16} />
         </button>
+        <span className="zoom-label">{Math.round(view.k * 100)}%</span>
         <button className="icon-btn" title="نمای کلی (برازش با صفحه)" onClick={() => fitView()}>
           <Icon name="maximize" size={16} />
         </button>
