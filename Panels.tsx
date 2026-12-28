@@ -18,6 +18,7 @@ export function BottomPanel({
   errorCount,
   onTabChange,
   onClose,
+  className,
   children,
 }: {
   open: boolean;
@@ -25,12 +26,13 @@ export function BottomPanel({
   errorCount: number;
   onTabChange: (t: BottomTab) => void;
   onClose: () => void;
+  className?: string;
   children: React.ReactNode;
 }) {
   if (!open) return null;
   const activeMeta = TABS.find((t) => t.id === activeTab) || TABS[0];
   return (
-    <section className="bottom-panel panel">
+    <section className={"bottom-panel panel" + (className ? " " + className : "")}>
       <div className="sheet-head bottom-sheet-head">
         <div className="sheet-title">
           <Icon name={activeMeta.icon} size={16} />

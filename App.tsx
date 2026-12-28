@@ -1231,6 +1231,7 @@ export default function App() {
             errorCount={errorsCount}
             onTabChange={(t) => openBottom(t)}
             onClose={() => setBottomOpen(false)}
+            className={bottomTab === "simulator" ? "sim-mode" : ""}
           >
             {bottomTab === "simulator" && (
               <SimulatorPanel
